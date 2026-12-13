@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Validate synthetic client examples without loading any user's configuration."""
+
+import json
+import tomllib
+from itertools import permutations
+from pathlib import Path
+
+CLIENTS = ("codex", "claude", "muse")
+DOCS = Path("docs")
+
+
+def require(ok: bool, message: str) -> None:
+    if not ok:
+        raise SystemExit(message)
+
+
+def size(payload: dict) -> int:
+    return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+
+def check_config(client: str) -> None:
+    suffix = "toml" if client == "codex" else "json"
+    text = (DOCS / "clients" / f"{client}.{suffix}").read_text(encoding="utf-8")
+    config = tomllib.loads(text) if suffix == "toml" else json.loads(text)
+    key = "mcpServers" if client == "claude" else "mcp_servers"
+    server = config[key]["knowledge_share"]
+    expected = {"command": "knowledge-share-mcp", "args": []}
+    if client == "muse":
+        expected.update(transport="stdio", enabled=True, mode="required")
+    if client == "claude":
+        expected.update(type="stdio")
+    require(server == expected, f"{client}: check stdio template")
+
+
+def check_fixture(data: dict) -> None:
+    pairs = [tuple(pair) for pair in data["directions"]]
+    needed = set(permutations(CLIENTS, 2))
+    require(set(pairs) == needed, f"Client directions differ: {sorted(needed ^ set(pairs))}")
+    require(len(pairs) == len(needed), "Duplicate direction")
+
+    publish, get, build = (data[k] for k in ("publish", "get", "build"))
+    project = publish["arguments"]["project"]
+    writer, reader = publish["as"], build["as"]
+    require(writer != reader and reader == get["as"], "Use independent writer and reader")
+    for call, name, grant in (
+        (publish, "knowledge_publish", "publish"),
+        (get, "knowledge_get", "read"),
+        (build, "context_build", "read"),
+    ):
+        args = call["arguments"]
+        require(call["tool"] == name and args["project"] == project, f"Check {name}")
+        require(grant in data["grants"][call["as"]][project], f"Missing test grant for {name}")
+        forbidden = {"as", "author", "principal", "grants", "role", "client"}
+        require(forbidden.isdisjoint(args), f"Identity supplied to {name}")
+
+    ref = publish["result"]
+    require(get["arguments"] == {"project": project, **ref}, "Different revision requested")
+    fields = {k: publish["arguments"][k] for k in ("claim", "source", "appliesTo")}
+    item = {**ref, **fields, "author": writer, "verification": "asserted"}
+    require(data["expected"] == {"items": [item]}, "Evidence or authorship changed")
+    budget = build["arguments"]
+    require(budget["counter"] == "utf8-bytes", "Unexpected budget unit")
+    empty = {"items": []}
+    require(size(empty) <= 16 < size(data["expected"]) <= budget["budget"], "Check budget")
+    denied, small, tiny = data["negativeCases"]
+    require(project not in data["grants"][denied["as"]], "Use a separate project")
+    require(denied["expected"] == empty, "Cross-project example leaks data")
+    require(small == {"as": reader, "budget": 16, "expected": empty}, "Check small budget")
+    require(tiny == {"as": reader, "budget": 1, "error": "BUDGET_TOO_SMALL"}, "Check error")
+
+
+for client in CLIENTS:
+    check_config(client)
+check_fixture(json.loads((DOCS / "handoff.json").read_text(encoding="utf-8")))
+print("  3 stdio templates and 6 directions checked offline. No clients launched.")

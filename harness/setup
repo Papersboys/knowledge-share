@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+./harness/install-style
+./harness/start
+existing=$(git config --get core.hooksPath || true)
+if [ "$existing" = .githooks ]; then
+  echo 'Hooks already configured.'
+  exit 0
+fi
+if [ -n "$existing" ]; then
+  echo "Preserving configured hooks at $existing. Run ./harness/check manually."
+  exit 0
+fi
+for hook in "$(git rev-parse --git-path hooks)"/*; do
+  case "$hook" in *.sample) continue ;; esac
+  if [ -f "$hook" ] && [ -x "$hook" ]; then
+    echo "Preserving $hook. Run ./harness/check manually."
+    exit 0
+  fi
+done
+git config --local core.hooksPath .githooks
+echo 'Enabled local pre-commit and pre-push checks.'

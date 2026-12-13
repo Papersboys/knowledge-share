@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Compare each Python and Java CLI against shared expectations."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import NamedTuple
+
+
+class Case(NamedTuple):
+    text: str
+    stdout: str = ""
+    stderr: str = ""
+    status: int = 0
+
+
+WORDS = [
+    Case("", "0\n"),
+    Case("   \t\n", "0\n"),
+    Case("hello from the harness\n", "4\n"),
+    Case("  one\ttwo\nthree  ", "3\n"),
+    Case("你好，世界！\u00a0café", "2\n"),
+]
+
+FIXTURES = Path("examples/number-summary/cases.json")
+NUMBERS = [Case(**case) for case in json.loads(FIXTURES.read_text(encoding="utf-8"))]
+
+
+def check_example(folder: str, java_class: str, cases: list[Case]) -> None:
+    root = Path("examples") / folder
+    with TemporaryDirectory() as classes:
+        subprocess.run(
+            ["javac", "--release", "17", "-d", classes, root / f"{java_class}.java"], check=True
+        )
+        programs = {
+            "Python": [sys.executable, root / (folder.replace("-", "_") + ".py")],
+            "Java": ["java", "-cp", classes, java_class],
+        }
+        for language, command in programs.items():
+            for case in cases:
+                result = subprocess.run(
+                    command, input=case.text, encoding="utf-8", capture_output=True, timeout=10
+                )
+                actual = (result.stdout, result.stderr, result.returncode)
+                expected = (case.stdout, case.stderr, case.status)
+                if actual != expected:
+                    raise SystemExit(
+                        f"{language} {folder} input {case.text!r}: "
+                        f"expected (stdout, stderr, status) {expected!r}, got {actual!r}"
+                    )
+            print(f"  {language}: {len(cases)} {folder} cases passed")
+
+
+check_example("word-count", "WordCount", WORDS)
+check_example("number-summary", "NumberSummary", NUMBERS)

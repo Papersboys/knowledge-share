@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <title>知识库 · Knowledge Share</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+  <script src="transfer.js" defer></script>
+  <script type="module" src="contexts.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand"><img src="mark.svg" alt="" width="34" height="34">Knowledge Share</div>
+      <nav aria-label="工作区">
+        <button type="button" id="all" aria-pressed="true"><span data-icon="library"></span>知识库</button>
+        <button type="button" id="contexts" aria-pressed="false"><span data-icon="search"></span>我的上下文</button>
+        <button type="button" id="saved" aria-pressed="false"><span data-icon="star"></span>我的收藏</button>
+        <button type="button" id="sessions"><span data-icon="sessions"></span>会话<span id="pendingCount" hidden></span></button>
+        <button type="button" id="connections"><span data-icon="link"></span>Agent 连接</button>
+      </nav>
+      <span class="mode" id="mode">本地演示</span>
+      <button type="button" id="settings" aria-label="设置" title="设置" data-icon="settings"></button>
+      <button type="button" id="create" class="primary"><span data-icon="plus"></span>发布知识</button>
+    </div>
+  </header>
+  <main class="wrap" id="libraryView">
+    <section class="hero" aria-labelledby="title">
+      <div>
+        <h1 id="title">共享知识库</h1>
+        <p>跨 Agent 共享发现、决策与实践，随时接续工作。</p>
+        <div class="metrics">
+          <span><b id="total">0</b> 条知识</span>
+          <span><b id="agentCount">3</b> 个 Agent</span>
+          <span><b id="verified">0</b> 条已验证</span>
+        </div>
+      </div>
+      <img class="map" src="network.svg" alt="Codex、Claude Code 和 Meta Muse Code 共享同一知识库">
+    </section>
+    <div class="columns">
+      <aside aria-label="知识筛选">
+        <div class="sideTitle"><h2>筛选</h2><button id="expand" type="button" aria-controls="filters" aria-expanded="false">筛选</button><button type="button" id="reset">重置</button></div>
+        <div id="filters"></div>
+      </aside>
+      <section class="results" aria-label="知识列表">
+        <div class="toolbar">
+          <div class="search">
+            <span data-icon="search"></span>
+            <input id="search" type="search" aria-label="搜索知识" placeholder="搜索知识、关键词或来源…">
+            <kbd>/</kbd>
+          </div>
+          <label class="sort"><span data-icon="sort"></span>
+            <select id="order" aria-label="排序">
+              <option value="new">最近更新</option>
+              <option value="old">最早更新</option>
+              <option value="verified">已验证优先</option>
+            </select>
+          </label>
+          <button type="button" class="outline" id="import"><span data-icon="upload"></span>导入</button>
+          <button type="button" id="pack"><span data-icon="download"></span>导出<span id="count">0</span></button>
+        </div>
+        <div class="list">
+          <div class="row heading">
+            <span id="matches" aria-live="polite">知识条目</span><span>来源</span><span>验证状态</span>
+            <span>更新时间</span><span class="actions">操作</span>
+          </div>
+          <div id="rows"></div>
+        </div>
+      </section>
+    </div>
+    <footer>示例与本机条目仅在浏览器中可见。共享条目可供本项目已授权的 Agent 读取。</footer>
+    <noscript>请启用 JavaScript 查看知识库。</noscript>
+  </main>
+  <section class="wrap" id="explorer" aria-labelledby="explorerTitle" hidden>
+    <div class="ctx-head">
+      <div>
+        <h1 id="explorerTitle">我的上下文</h1>
+        <p id="coverage" class="hint">搜索本浏览器和当前项目中的记录。</p>
+      </div>
+      <div class="ctx-actions">
+        <button type="button" id="syncContexts" class="outline" title="刷新共享记录"><span data-icon="refresh"></span>刷新</button>
+        <button type="button" id="addHistory" class="primary"><span data-icon="plus"></span>添加本地会话</button>
+      </div>
+    </div>
+    <div class="ctx-query">
+      <div class="search">
+        <span data-icon="search"></span>
+        <input type="search" id="contextQuery" maxlength="240" aria-label="跨 Agent 搜索" placeholder="搜索所有 Agent 的会话、正文、文件名或证据…">
+        <kbd>/</kbd>
+      </div>
+      <select id="contextSource" aria-label="记录来源">
+        <option value="">全部来源</option>
+        <option value="private">本地会话</option>
+        <option value="browser">本机条目</option>
+        <option value="shared">项目共享</option>
+        <option value="pending">待审投稿</option>
+        <option value="sample">仅看示例</option>
+      </select>
+      <select id="contextAge" aria-label="时间范围">
+        <option value="0">全部时间</option>
+        <option value="1">近 24 小时</option>
+        <option value="7">近 7 天</option>
+        <option value="30">近 30 天</option>
+        <option value="90">近 90 天</option>
+      </select>
+      <button type="button" id="clearContext" class="textButton">重置</button>
+    </div>
+    <div class="ctx-switch">
+      <div id="contextAgents" role="group" aria-label="按 Agent 筛选"></div>
+      <select id="contextOrder" aria-label="结果顺序">
+        <option value="recent">最新在前</option>
+        <option value="match">相关度优先</option>
+        <option value="oldest">最早在前</option>
+      </select>
+    </div>
+    <p role="status" id="contextError"></p>
+    <div id="contextPanels">
+      <div class="ctx-list">
+        <div class="line ctx-label"><span id="contextCount" aria-live="polite"></span><span>时间线</span></div>
+        <div id="contextResults"></div>
+      </div>
+      <article id="contextReader" tabindex="-1" aria-label="上下文详情"></article>
+    </div>
+    <div id="noContexts" hidden></div>
+    <p class="ctx-note">仅本机使用 · 本地会话按文件修改时间排序，知识按创建或审核时间排序。不会自动读取未选择的历史或远程聊天。</p>
+  </section>
+  <dialog id="historyInput" class="wide" aria-labelledby="historyInputTitle">
+    <div class="dialogHead"><h2 id="historyInputTitle">添加本地会话</h2><button type="button" data-close aria-label="关闭" data-icon="close"></button></div>
+    <p class="hint">选择同一个 Agent 的会话导出文件。可搜索的文本只存入此浏览器的 IndexedDB，不上传到服务端，也不提供给 MCP。</p>
+    <label>来源 Agent<select id="historyAgent">
+      <option value="codex">Codex</option>
+      <option value="claude">Claude Code</option>
+      <option value="muse">Meta Muse Code</option>
+    </select></label>
+    <p id="exportTip" class="hint"></p>
+    <div class="split">
+      <label class="drop"><span data-icon="upload"></span><strong>选择一个或多个文件</strong>MD、TXT、JSON、JSONL
+        <input type="file" id="localFiles" accept=".md,.markdown,.txt,.json,.jsonl,.ndjson" multiple>
+      </label>
+      <label class="drop"><span data-icon="background"></span><strong>选择会话目录</strong>可逐个取消勾选
+        <input type="file" id="localDirectory" multiple>
+      </label>
+    </div>
+    <div class="line batch"><strong id="chosenInfo">尚未选择文件</strong><button type="button" id="switchFiles" hidden>取消全选</button></div>
+    <div id="fileQueue"></div>
+    <p class="hint privacy">仅勾选可以保存的会话。文本会尝试遮盖常见密钥，仍可能包含敏感信息。同一浏览器配置的使用者均可见。每个文件最多 16 MB，每批最多 64 MB。</p>
+    <p id="localReport" role="status"></p>
+    <div class="dialogFoot"><button type="button" data-close id="closeHistoryInput">取消</button><button type="button" id="indexHistory" class="primary" disabled>建立本地索引</button></div>
+  </dialog>
+  <dialog id="entry" aria-labelledby="entryTitle">
+    <div class="dialogHead"><h2 id="entryTitle">发布知识</h2><button type="button" data-close aria-label="关闭" data-icon="close"></button></div>
+    <form id="publish">
+      <p class="hint">默认仅写入此浏览器。请勿填写凭证、个人信息或私有会话。</p>
+      <label>标题<input type="text" name="title" required maxlength="90" placeholder="例如：如何复现导出超时"></label>
+      <div class="split">
+        <label>来源 Agent<select name="agent" id="origin"></select></label>
+        <label>知识类型<select name="type" id="kind"></select></label>
+      </div>
+      <label>内容<textarea name="claim" rows="4" required maxlength="8000" placeholder="写下结论、依据和限制条件"></textarea></label>
+      <label>适用范围<input type="text" name="appliesTo" required maxlength="140" placeholder="项目、模块或版本"></label>
+      <label>证据来源<input type="text" name="source" required maxlength="400" placeholder="测试编号、文档引用或链接"></label>
+      <label class="inline"><input type="checkbox" id="toShared">共享给本项目所有已授权的 Agent</label>
+      <p id="publishError" role="alert"></p>
+      <div class="dialogFoot"><button type="button" data-close>取消</button><button type="submit" class="primary">发布到本地</button></div>
+    </form>
+  </dialog>
+  <dialog id="details" aria-labelledby="detailTitle">
+    <div class="dialogHead"><h2 id="detailTitle">知识详情</h2><button type="button" data-close aria-label="关闭" data-icon="close"></button></div>
+    <div id="info"></div>
+    <div class="dialogFoot"><button type="button" id="favorite">收藏</button><button type="button" class="primary" id="include">加入上下文包</button></div>
+  </dialog>
+  <dialog id="bundle" aria-labelledby="bundleTitle">
+    <div class="dialogHead"><h2 id="bundleTitle">导出中心</h2><button type="button" data-close aria-label="关闭" data-icon="close"></button></div>
+    <p class="hint">按加入顺序保留完整条目。超出预算的条目会跳过。下载或复制后交给目标客户端。</p>
+    <div class="split">
+      <label>目标 Agent<select id="target"></select></label>
+      <label>预算（UTF-8 字节）<input id="budget" type="number" min="1" max="1000000" value="4096" required></label>
+    </div>
+    <label>导出格式
+      <select id="format">
+        <option value="context">上下文包 · JSON</option>
+        <option value="markdown">交接文档 · Markdown</option>
+        <option value="project">项目知识 · Markdown</option>
+        <option value="json">知识条目 · JSON</option>
+        <option value="AGENTS.md">项目规则 · AGENTS.md</option>
+        <option value="CLAUDE.md">项目规则 · CLAUDE.md</option>
+      </select>
+    </label>
+    <div class="line batch"><button type="button" id="addFiltered">加入当前筛选结果</button><button type="button" id="clearPack">清空选择</button></div>
+    <div id="selection"></div>
+    <p id="usage" role="status"></p>
+    <textarea id="preview" rows="6" aria-label="导出预览" readonly></textarea>
+    <div id="ruleBox" hidden>
+      <label class="inline"><input id="ruleReview" type="checkbox">已逐条审核预览，确认这些内容可以作为项目规则。下载不会写入仓库。</label>
+    </div>
+    <div class="dialogFoot"><button type="button" data-close>继续挑选</button><button type="button" id="download">下载文件</button><button type="button" class="primary" id="copy">复制上下文包</button></div>
+  </dialog>
+  <dialog id="importer" aria-labelledby="importTitle" class="wide">
+    <div class="dialogHead"><h2 id="importTitle">导入中心</h2><button type="button" data-close aria-label="关闭" data-icon="close"></button></div>
+    <div id="inputStage">
+      <div class="segments" id="modes">
+        <button type="button" data-mode="file" aria-pressed="true">上传文件</button>
+        <button type="button" data-mode="paste" aria-pressed="false">粘贴内容</button>
+        <button type="button" data-mode="folder" aria-pressed="false">本地会话</button>
+        <button type="button" data-mode="mcp" aria-pressed="false">MCP 投稿</button>
+      </div>
+      <div id="sourceFields">
+        <div class="split">
+          <label>来源 Agent<select id="from"></select></label>
+          <label>会话名称<input type="text" id="sessionName" maxlength="140" placeholder="用于追溯本次导入"></label>
+        </div>
+        <p id="command" class="hint"></p>
+      </div>
+      <div id="fileMode">
+        <label class="drop" id="drop"><span data-icon="upload"></span><strong id="fileLabel">点击选择或拖入导出文件</strong>
+          <span>Markdown、TXT、JSON、JSONL · 最多 4 MB</span>
+          <input type="file" id="upload" accept=".txt,.md,.markdown,.json,.jsonl,.ndjson">
+        </label>
+      </div>
+      <div id="pasteMode" hidden>
+        <label>会话内容<textarea id="paste" rows="8" placeholder="粘贴可共享的对话、调查记录或 JSON 知识包"></textarea></label>
+        <button type="button" id="demoPaste" class="textButton">试用合成示例</button>
+      </div>
+      <div id="folderMode" hidden>
+        <label>选择本地会话目录<input id="folder" type="file" multiple></label>
+        <p class="hint">浏览器会列出所选目录中的会话文件。只有点“提取并预览”时才会读取选中的单个文件。</p>
+        <label>会话文件<select id="sessionFile"><option value="">请先选择目录</option></select></label>
+      </div>
+      <div id="mcpMode" hidden>
+        <p class="hint">已授权的 Agent 可通过 knowledge_publish 提交知识。通过审核后，其他 Agent 才能读取。</p>
+        <div id="inbox"></div>
+        <button class="textButton" type="button" id="configure">管理 Agent 连接</button>
+      </div>
+      <div id="extractArea">
+        <p class="hint privacy">仅在本机处理，不保存原始对话。规则提取会尝试遮盖常见密钥，仍需手动检查。</p>
+        <div class="dialogFoot"><button type="button" data-close>取消</button><button type="button" class="primary" id="parse">提取并预览</button></div>
+      </div>
+    </div>
+    <div id="reviewStage" hidden>
+      <p class="hint" id="reviewHint"></p>
+      <div class="line batch"><strong id="quantity"></strong><button type="button" id="toggleCheck">取消全选</button></div>
+      <div id="candidates"></div>
+      <div class="reviewFoot">
+        <label class="inline"><input type="checkbox" id="consent">我已检查敏感信息，同意将勾选内容共享给本项目所有已授权的 Agent。</label>
+        <div class="dialogFoot"><button type="button" id="back">返回</button><button class="primary" type="button" id="approve">确认导入</button></div>
+      </div>
+    </div>
+    <p id="importError" role="alert"></p>
+  </dialog>
+  <dialog id="history" aria-labelledby="sessionTitle" class="wide">
+    <div class="dialogHead"><h2 id="sessionTitle">会话</h2><button type="button" data-close aria-label="关闭" data-icon="close"></button></div>
+    <div class="line"><p class="hint">按导入批次查看共享记录，仅保存已选摘录。</p><button type="button" id="openInbox" class="outline">待审投稿</button></div>
+    <label>搜索会话<input type="search" id="sessionSearch" placeholder="会话名称、Agent、关键词"></label>
+    <div id="historyList"></div>
+    <p id="sessionsError" role="alert"></p>
+  </dialog>
+  <dialog id="links" aria-labelledby="linkTitle" class="wide">
+    <div class="dialogHead"><h2 id="linkTitle">Agent 连接</h2><button type="button" data-close aria-label="关闭" data-icon="close"></button></div>
+    <p class="hint">启用后，将生成的配置合并到对应客户端，再启动新会话。授权允许读取本项目所有共享条目及提交待审知识。请勿提交本机配置。</p>
+    <div id="clientList"></div>
+    <p class="hint">连接记录显示最近一次成功的工具调用。撤销后原配置失效，重新启用需使用新配置。</p>
+    <p id="linksError" role="alert"></p>
+  </dialog>
+  <dialog id="preferences" aria-labelledby="preferencesTitle">
+    <div class="dialogHead"><h2 id="preferencesTitle">设置</h2><button type="button" data-close aria-label="关闭" data-icon="close"></button></div>
+    <p class="hint" id="location"></p>
+    <label>默认导出目标<select id="preferred"></select></label>
+    <label>默认预算（UTF-8 字节）<input id="limit" type="number" min="1" max="1000000" required></label>
+    <label class="inline"><input type="checkbox" id="samples">显示合成示例</label>
+    <div class="dialogFoot"><button type="button" data-close>取消</button><button class="primary" type="button" id="applyPrefs">保存设置</button></div>
+  </dialog>
+  <div id="notice" role="status"></div>
+</body>
+</html>

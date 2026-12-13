@@ -1,0 +1,61 @@
+{
+  "fixture": "synthetic-export-investigation",
+  "directions": [
+    ["codex", "claude"],
+    ["codex", "muse"],
+    ["claude", "codex"],
+    ["claude", "muse"],
+    ["muse", "codex"],
+    ["muse", "claude"]
+  ],
+  "grants": {
+    "agent-a": {"demo": ["publish", "read"]},
+    "agent-b": {"demo": ["read"]},
+    "agent-c": {"other": ["read"]}
+  },
+  "publish": {
+    "as": "agent-a",
+    "tool": "knowledge_publish",
+    "arguments": {
+      "project": "demo",
+      "requestId": "request-17",
+      "kind": "finding",
+      "subject": "export.timeout",
+      "claim": "导出任务在第 30 秒超时。测试中将批次从 1000 调至 100 后完成。",
+      "source": "fixture://demo/export-test/17",
+      "appliesTo": "exporter v2.1"
+    },
+    "result": {"id": "k17", "revision": 1}
+  },
+  "get": {
+    "as": "agent-b",
+    "tool": "knowledge_get",
+    "arguments": {"project": "demo", "id": "k17", "revision": 1}
+  },
+  "build": {
+    "as": "agent-b",
+    "tool": "context_build",
+    "arguments": {
+      "project": "demo",
+      "query": "导出任务超时",
+      "budget": 512,
+      "counter": "utf8-bytes"
+    }
+  },
+  "expected": {
+    "items": [{
+      "id": "k17",
+      "revision": 1,
+      "author": "agent-a",
+      "verification": "asserted",
+      "claim": "导出任务在第 30 秒超时。测试中将批次从 1000 调至 100 后完成。",
+      "source": "fixture://demo/export-test/17",
+      "appliesTo": "exporter v2.1"
+    }]
+  },
+  "negativeCases": [
+    {"as": "agent-c", "expected": {"items": []}},
+    {"as": "agent-b", "budget": 16, "expected": {"items": []}},
+    {"as": "agent-b", "budget": 1, "error": "BUDGET_TOO_SMALL"}
+  ]
+}

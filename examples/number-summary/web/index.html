@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Number summary · Harness starter</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="summary.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><span aria-hidden="true">∑</span> Harness starter</header>
+    <h1>Number summary</h1>
+    <p>Find the total and the smallest and largest numbers in a list.</p>
+    <form>
+      <label for="numbers">Numbers</label>
+      <textarea id="numbers" rows="3" maxlength="4096" spellcheck="false" aria-describedby="hint error">4, -2, 7, 4</textarea>
+      <p id="hint">Separate whole numbers with commas. Use up to 4,096 characters.</p>
+      <p id="error" role="alert"></p>
+      <button type="submit">Calculate</button>
+      <button type="reset">Restore example</button>
+    </form>
+    <section aria-labelledby="heading">
+      <h2 id="heading">Results</h2>
+      <dl aria-live="polite" aria-atomic="true">
+        <div><dt>Count</dt><dd id="count">—</dd></div>
+        <div><dt>Sum</dt><dd id="sum">—</dd></div>
+        <div><dt>Minimum</dt><dd id="min">—</dd></div>
+        <div><dt>Maximum</dt><dd id="max">—</dd></div>
+      </dl>
+    </section>
+    <footer>Runs locally in this browser. Your input stays on this page.</footer>
+    <noscript>Enable JavaScript to calculate the summary.</noscript>
+  </main>
+</body>
+</html>

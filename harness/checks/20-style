@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Check current source files or the exact blobs in the Git index."""
+
+import argparse
+import json
+import os
+import subprocess
+import tomllib
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args])
+
+
+def sources(staged):
+    if staged:
+        names = git("diff", "--cached", "--name-only", "--diff-filter=ACMRT", "-z")
+    else:
+        names = git("ls-files", "--cached", "--others", "--exclude-standard", "-z")
+    for raw in filter(None, names.split(b"\0")):
+        path = Path(os.fsdecode(raw))
+        if staged:
+            entry = git("ls-files", "--stage", "--", str(path))
+            if not entry.startswith(b"100"):
+                continue
+            data = git("cat-file", "blob", ":" + str(path))
+        else:
+            if path.is_symlink() or not path.is_file():
+                continue
+            data = path.read_bytes()
+        if b"\0" not in data and data:
+            yield path, data
+
+
+def issues(path, data):
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        yield f"expected UTF-8 ({error})"
+        return
+    if "\r" in text:
+        yield "use LF line endings"
+    if not text.endswith("\n"):
+        yield "missing final newline"
+    for number, line in enumerate(text.splitlines(), 1):
+        if line.endswith((" ", "\t")):
+            yield f"{number}: trailing whitespace"
+        if path.name != "Makefile" and "\t" in line[: len(line) - len(line.lstrip())]:
+            yield f"{number}: use spaces for indentation"
+    try:
+        if path.suffix == ".py" or text.startswith("#!/usr/bin/env python3"):
+            compile(text, str(path), "exec")
+        elif path.suffix == ".sh" or text.startswith("#!/bin/sh"):
+            result = subprocess.run(["sh", "-n"], input=data, capture_output=True)
+            if result.returncode:
+                yield result.stderr.decode(errors="replace").strip()
+        elif path.suffix == ".json":
+            json.loads(text)
+        elif path.suffix == ".toml":
+            tomllib.loads(text)
+    except (SyntaxError, ValueError) as error:
+        yield str(error)
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--staged", action="store_true")
+staged = parser.parse_args().staged
+failed = False
+python_files = []
+java_files = []
+web_files = []
+with TemporaryDirectory() as tmp:
+    for source, content in sources(staged):
+        for message in issues(source, content):
+            print(f"{source}: {message}")
+            failed = True
+        if source.suffix in {".py", ".pyi"} or content.startswith(b"#!/usr/bin/env python3"):
+            group = python_files
+        elif source.suffix == ".java":
+            group = java_files
+        elif source.suffix in {".js", ".mjs", ".cjs", ".html"} and not source.is_relative_to(
+            "docs/_layouts"
+        ):
+            group = web_files
+        else:
+            continue
+        target = source
+        if staged:
+            target = Path(tmp) / source
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        group.append(str(source if group is web_files else target))
+
+    commands = []
+    if python_files:
+        ruff = ".local/ruff/bin/ruff"
+        commands.extend(
+            [
+                [ruff, "check", "--config", "ruff.toml", "--", *python_files],
+                [ruff, "format", "--check", "--config", "ruff.toml", "--", *python_files],
+            ]
+        )
+    if java_files:
+        commands.append(
+            ["java", "-jar", ".local/checkstyle-10.21.4.jar", "-c", "checkstyle.xml", *java_files]
+        )
+    if web_files:
+        if not Path("node_modules/eslint").is_dir():
+            raise SystemExit("Missing web tools. Run ./harness/install-style first.")
+        commands.append(["node", "harness/lint-web.mjs", tmp if staged else ".", *web_files])
+    for command in commands:
+        try:
+            result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except FileNotFoundError as error:
+            raise SystemExit(f"{error}. Run ./harness/setup first.") from error
+        if result.returncode:
+            failed = True
+            print(result.stdout.decode(errors="replace").replace(tmp + "/", ""), end="")
+raise SystemExit(int(failed))

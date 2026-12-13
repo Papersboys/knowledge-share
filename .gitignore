@@ -1,0 +1,30 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+.local/
+__pycache__/
+.venv/
+
+# Keep new shared skills visible even with global agent ignores.
+!/.agents/
+/.agents/*
+!/.agents/skills/
+*.key
+*.p12
+*.pfx
+/.idea/
+
+node_modules/
+
+# Include shared rules even with global agent ignores.
+!/AGENTS.md
+!/CLAUDE.md
+!/.codex/
+/.codex/*
+!/.codex/config.toml
+!/.claude/
+/.claude/*
+!/.claude/settings.json
+!/.claude/skills

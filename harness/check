@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Preflight registered checks before running any of them."""
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+CHECKS = (
+    "00-boundaries",
+    "00-settings.py",
+    "05-private-files",
+    "10-git",
+    "20-style",
+    "30-examples",
+    "35-web",
+    "40-client-contract",
+)
+PRE_COMMIT = ("00-boundaries", "05-private-files", "20-style")
+
+
+def preflight(staged: bool) -> None:
+    folder = Path("harness/checks")
+    if folder.is_symlink() or not folder.is_dir():
+        raise SystemExit("Expected a local harness/checks directory")
+    for name in CHECKS:
+        path = folder / name
+        if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
+            raise SystemExit(f"Missing, linked or non-executable check: {path}")
+    for path in folder.iterdir():
+        if path.name not in CHECKS and (path.is_symlink() or path.is_file()):
+            raise SystemExit(f"Unregistered check: {path}. Review it before updating CHECKS.")
+    if staged:
+        records = subprocess.check_output(["git", "ls-files", "--stage", "-z", str(folder)])
+        entries = {}
+        for record in filter(None, records.split(b"\0")):
+            info, name = record.split(b"\t", 1)
+            entries[os.fsdecode(name)] = info.split()[0]
+        expected = {str(folder / name): b"100755" for name in CHECKS}
+        if entries != expected:
+            changed = sorted(k for k in entries | expected if entries.get(k) != expected.get(k))
+            raise SystemExit(f"Check staged paths and executable bits: {changed}")
+
+
+if sys.version_info < (3, 11):  # noqa: UP036 - diagnose unsupported startup interpreters
+    raise SystemExit("Python 3.11+ required")
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--pre-commit", action="store_true")
+staged = parser.parse_args().pre_commit
+os.chdir(Path(__file__).resolve().parent.parent)
+os.environ["LC_ALL"] = "C"
+preflight(staged)
+for name in PRE_COMMIT if staged else CHECKS:
+    command = [f"./harness/checks/{name}"]
+    if staged and name in {"00-boundaries", "20-style"}:
+        command.append("--staged")
+    print("Running", *command, flush=True)
+    result = subprocess.run(command)
+    if result.returncode:
+        raise SystemExit(result.returncode)
+if staged:
+    raise SystemExit(subprocess.call(["git", "diff", "--cached", "--check"]))
+print("All checks passed.")

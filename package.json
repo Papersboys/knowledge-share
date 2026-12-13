@@ -1,0 +1,24 @@
+{
+  "name": "knowledge-share",
+  "private": true,
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "scripts": {
+    "test": "node --test harness/*.test.mjs",
+    "ui": "node server/http.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "html-validate": "11.28.0",
+    "jsdom": "31.2.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "4.6.7"
+  },
+  "bin": {
+    "knowledge-share-mcp": "server/mcp.mjs"
+  }
+}

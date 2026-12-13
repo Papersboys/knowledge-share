@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "defaultMode": "default",
+    "ask": ["Bash"],
+    "deny": ["WebFetch", "WebSearch"]
+  }
+}

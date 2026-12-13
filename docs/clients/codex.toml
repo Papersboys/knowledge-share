@@ -1,0 +1,3 @@
+[mcp_servers.knowledge_share]
+command = "knowledge-share-mcp"
+args = []

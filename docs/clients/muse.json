@@ -1,0 +1,11 @@
+{
+  "mcp_servers": {
+    "knowledge_share": {
+      "transport": "stdio",
+      "command": "knowledge-share-mcp",
+      "args": [],
+      "enabled": true,
+      "mode": "required"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+web_search = "disabled"
+
+[sandbox_workspace_write]
+network_access = false
+
+[features]
+apps = false
+image_generation = false
+# To disable shell commands, uncomment the following line.
+# shell_tool = false
+
+# Restrict a configured MCP server by its actual ID and tool names.
+# [mcp_servers.example]
+# enabled_tools = ["list_items", "get_item"]

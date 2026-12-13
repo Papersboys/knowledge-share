@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p .local
+./harness/install-gitleaks
+jar=.local/checkstyle-10.21.4.jar
+digest=3c1d94d6ecc83e02dff587c9ba5b6b4ec4fec38c7a958eb587efec9b28e2f318
+if [ ! -f "$jar" ]; then
+  temp=$(mktemp .local/checkstyle.XXXXXX)
+  trap 'rm -f "$temp"' EXIT
+  curl -fsSL --retry 2 https://github.com/checkstyle/checkstyle/releases/download/checkstyle-10.21.4/checkstyle-10.21.4-all.jar -o "$temp"
+  echo "$digest  $temp" | shasum -a 256 -c -
+  mv "$temp" "$jar"
+fi
+echo "$digest  $jar" | shasum -a 256 -c -
+java -jar "$jar" -V
+if [ ! -x .local/ruff/bin/ruff ] || [ "$(.local/ruff/bin/ruff --version)" != 'ruff 0.11.12' ]; then
+  uv pip install --target .local/ruff 'ruff==0.11.12'
+fi
+.local/ruff/bin/ruff --version
+npm ci --ignore-scripts --no-audit --no-fund --engine-strict

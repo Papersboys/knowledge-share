@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Check repository links and scan isolated file snapshots with Gitleaks."""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+SCANNER = Path(".local/gitleaks").absolute()
+
+
+def git(*args: str) -> bytes:
+    return subprocess.check_output(["git", *args])
+
+
+def snapshot(root: Path, staged: bool) -> None:
+    links = {}
+    if staged:
+        records = git("ls-files", "--stage", "-z")
+    else:
+        records = git("ls-files", "--cached", "--others", "--exclude-standard", "-z")
+    for record in filter(None, records.split(b"\0")):
+        if staged:
+            metadata, raw = record.split(b"\t", 1)
+            mode, oid, stage = metadata.split()
+            if stage != b"0":
+                raise SystemExit("Resolve Git conflicts before scanning")
+            path = Path(os.fsdecode(raw))
+            if mode == b"160000":
+                continue  # Submodule contents belong to another repository.
+            content = git("cat-file", "blob", oid.decode())
+            if mode == b"120000":
+                links[path] = os.fsdecode(content)
+                continue
+            target = root / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        else:
+            path = Path(os.fsdecode(record))
+            if any(parent.is_symlink() for parent in path.parents):
+                raise SystemExit(f"Linked parent directory: {path}")
+            if path.is_symlink():
+                links[path] = os.readlink(path)
+            elif path.is_file():
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, target)
+
+    # Resolve chains against the matching snapshot, including staged-only links.
+    for path, dest in links.items():
+        if os.path.isabs(dest):
+            raise SystemExit(f"Absolute symlink: {path}")
+        link = root / path
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(dest)
+    for path in links:
+        try:
+            resolved = (root / path).resolve(strict=True)
+        except (RuntimeError, OSError):
+            raise SystemExit(f"Broken or circular symlink: {path}") from None
+        if not resolved.is_relative_to(root):
+            raise SystemExit(f"Symlink escapes checkout: {path}")
+
+
+def scan(staged: bool) -> None:
+    label = "index" if staged else "working tree"
+    with TemporaryDirectory() as temp:
+        base = Path(temp).resolve()
+        root = base / "snapshot"
+        root.mkdir()
+        snapshot(root, staged)
+        # Pin the built-in rules independently of the files being scanned.
+        config = base / "rules.toml"
+        config.write_text("[extend]\nuseDefault = true\n")
+        result = subprocess.run(
+            [
+                str(SCANNER),
+                "dir",
+                "snapshot",
+                "--config",
+                "rules.toml",
+                "--ignore-gitleaks-allow",
+                "--no-banner",
+                "--redact=100",
+                "--report-format",
+                "json",
+                "--report-path",
+                "-",
+                "--exit-code",
+                "42",
+            ],
+            cwd=base,
+            capture_output=True,
+        )
+        if result.returncode == 42:
+            for hit in json.loads(result.stdout):
+                path = Path(hit["File"]).relative_to("snapshot")
+                print(f"{label}: {path}:{hit['StartLine']} ({hit['RuleID']})")
+            raise SystemExit("Possible credentials detected. Remove them before continuing.")
+        if result.returncode:
+            raise SystemExit(f"Gitleaks failed for {label} (exit {result.returncode})")
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--staged", action="store_true")
+args = parser.parse_args()
+if not SCANNER.is_file() or SCANNER.is_symlink():
+    raise SystemExit("Run ./harness/install-gitleaks first")
+scan(staged=True)
+if not args.staged:
+    scan(staged=False)

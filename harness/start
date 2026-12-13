@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+printf 'Checkout: %s\n' "$PWD"
+git status --short --branch
+exec ./harness/check

@@ -1,0 +1,65 @@
+#!/bin/sh
+# Keep the launch options and the sandbox probe on the same profile.
+set -eu
+cd "$(dirname "$0")/.."
+if [ "$#" -ne 1 ]; then
+  echo "Usage: ./harness/agent {verify|codex|claude}" >&2
+  exit 2
+fi
+
+probe=''
+profile='permissions.harness_word_count.filesystem={":minimal"="read",":workspace_roots"={"."="read","examples/word-count"="write","**/.env"="deny","**/.env.*"="deny","**/secrets/**"="deny","secrets"="deny",".local"="deny",".git"="deny"}}'
+run_codex() {
+  set -- -c "$profile" -c 'default_permissions="harness_word_count"' \
+    -c 'permissions.harness_word_count.network.enabled=false' "$@"
+  if [ -n "${probe:-}" ]; then
+    (cd "$fixture" && codex sandbox "$@" /bin/sh -c "$probe")
+  else
+    exec codex "$@" -c 'approval_policy="never"' -c 'web_search="disabled"' \
+      --disable apps --disable image_generation
+  fi
+}
+
+verify() (
+  fixture=$(mktemp -d)
+  trap 'rm -rf "$fixture"' EXIT
+  mkdir -p "$fixture/examples/word-count/secrets" "$fixture/harness"
+  echo visible > "$fixture/README.md"
+  echo dummy > "$fixture/examples/word-count/.env"
+  echo dummy > "$fixture/examples/word-count/secrets/token"
+  probe='
+    set -eu
+    test "$(cat README.md)" = visible
+    echo ok > examples/word-count/allowed
+    for path in README.md harness/blocked examples/word-count/.env; do
+      if (echo changed > "$path") 2>/dev/null; then
+        echo "Unexpected write: $path" >&2
+        exit 1
+      fi
+    done
+    for path in examples/word-count/.env examples/word-count/secrets/token; do
+      if cat "$path" >/dev/null 2>&1; then
+        echo "Unexpected read: $path" >&2
+        exit 1
+      fi
+    done'
+  run_codex
+  test "$(cat "$fixture/examples/word-count/allowed")" = ok
+  echo 'Codex sandbox probe passed.'
+)
+
+case "$1" in
+  verify) verify ;;
+  codex)
+    test -d examples/word-count && test ! -L examples && test ! -L examples/word-count || {
+      echo "Expected a local examples/word-count directory." >&2
+      exit 1
+    }
+    verify
+    run_codex
+    ;;
+  claude)
+    exec claude --tools Read,Glob,Grep --strict-mcp-config --disallowedTools 'mcp__*'
+    ;;
+  *) echo "Expected verify, codex or claude." >&2; exit 2 ;;
+esac
